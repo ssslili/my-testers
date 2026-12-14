@@ -423,8 +423,8 @@
   {
     "id": "a17",
     "platform": "android",
-    "profile": "Audio enthusiast, 28, records often, expects clear feedback on every action.",
-    "goal": "Explore the app, turn on the radio, tune to a station, save it as a preset, then switch between presets and adjust the volume.",
+    "profile": "Bluetooth accessory owner, 28, uses earbuds daily, expects smooth pairing and clear connection status.",
+    "goal": "Explore the XLink app, open its main screen, try the Bluetooth pairing flow, then go through every page and setting you can reach; report anything confusing, broken or missing feedback.",
     "locale": "en-US",
     "geo": [
       40.7128,
