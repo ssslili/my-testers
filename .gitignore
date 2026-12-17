@@ -8,3 +8,8 @@ demo-app/ios/
 demo-app/.expo/
 .DS_Store
 __pycache__/
+
+# local test artifacts
+results/
+app.apk
+llm_key.txt

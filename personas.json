@@ -437,5 +437,41 @@
       "font_scale": 1.0,
       "theme": "dark"
     }
+  },
+  {
+    "id": "xlink_bt",
+    "platform": "android",
+    "profile": "Bluetooth accessory owner, 28, uses earbuds daily, expects smooth pairing and clear connection status.",
+    "goal": "Explore the XLink app, open its main screen, try the Bluetooth pairing flow, then go through every page and setting you can reach; report anything confusing, broken or missing feedback.",
+    "locale": "en-US",
+    "geo": [
+      40.7128,
+      -74.006
+    ],
+    "device": {
+      "name": "Pixel 8, Android 17 (API 37.0)",
+      "profile": "pixel_8",
+      "android_api": "37.0",
+      "font_scale": 1.0,
+      "theme": "dark"
+    }
+  },
+  {
+    "id": "xlink_smoke",
+    "platform": "android",
+    "profile": "Smoke-test user, 28, wants to see the app open and respond once.",
+    "goal": "Smoke test only. The app is com.comm.xlink. If it is not on screen (XLink has no launcher icon), run: adb shell am start -n com.comm.xlink/.ui.MainActivity . Then take ONE screenshot of the main screen, tap ONE visible control (e.g. the XLink toggle or Settings icon), take ONE more screenshot, and immediately finish by writing results/xlink_smoke/report.md and findings.json. Use at most 3 actions total. Do not test pairing, calls, chats, or settings pages.",
+    "locale": "en-US",
+    "geo": [
+      40.7128,
+      -74.006
+    ],
+    "device": {
+      "name": "APE403 real phone, Android 17 (API 37.0)",
+      "profile": "pixel_8",
+      "android_api": "37.0",
+      "font_scale": 1.0,
+      "theme": "dark"
+    }
   }
 ]
