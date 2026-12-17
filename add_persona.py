@@ -1,10 +1,10 @@
 import json
 
 p = {
-    "id": "xlink_bt",
+    "id": "xlink_bt_test",
     "platform": "android",
-    "profile": "Bluetooth accessory owner, 28, uses earbuds daily, expects smooth pairing and clear connection status.",
-    "goal": "Explore the XLink app, open its main screen, try the Bluetooth pairing flow, then go through every page and setting you can reach; report anything confusing, broken or missing feedback.",
+    "profile": "Bluetooth accessory owner, 28, uses earbuds daily, wants a quick check that nearby devices show up and chatting opens.",
+    "goal": "Short test of the XLink app (com.comm.xlink). If the app is not already on screen, open it with: adb shell am start -n com.comm.xlink/.ui.MainActivity . Then: 1) take one screenshot of the main Discover screen; 2) if a nearby device is listed, tap it once to open the chat screen and take one screenshot; 3) stop immediately and write results/xlink_bt_test/report.md and findings.json summarizing what you saw (score /10, issues with severity and screenshot numbers). Use at most 3 actions total. Do not make calls, do not open Settings, do not explore further pages.",
     "locale": "en-US",
     "geo": [40.7128, -74.006],
     "device": {

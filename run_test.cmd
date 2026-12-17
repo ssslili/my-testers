@@ -28,7 +28,8 @@ if errorlevel 1 (
 )
 
 if not exist "results" mkdir "results"
-if not exist "results\%PERSONA%" mkdir "results\%PERSONA%"
+if exist "results\%PERSONA%" rmdir /s /q "results\%PERSONA%"
+mkdir "results\%PERSONA%"
 
 set "DEVICE=APE403 real phone"
 set "LOCALE=en-US"
