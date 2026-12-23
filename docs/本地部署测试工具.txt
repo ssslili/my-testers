@@ -1,0 +1,211 @@
+本地部署 UI Agent 测试工具操作手册（Windows CMD 版）
+
+适用：Windows 电脑 + USB 真机（1 台单机 / 2 台双机）；仓库 Z:\ui-test-agent
+提醒：测试会消耗模型 token；new 模式会清空被测应用数据；未确认不要启动测试。
+
+====================
+一、首次准备（只做一次）
+====================
+cd /d Z:\
+git clone https://github.com/ssslili/my-testers.git ui-test-agent
+cd /d Z:\ui-test-agent
+（目录已存在时只需：cd /d Z:\ui-test-agent 后执行 git pull origin main）
+
+1. 配置 key（二选一，基于仓库根目录文件）：
+   - 直接编辑仓库根目录文件 Z:\ui-test-agent\llm_key.txt，只写一行 sk-hm-开头 的 key；
+     或执行 Z:\ui-test-agent\setup_env.cmd sk-hm-你的key
+   - setup_env.cmd 也会读取仓库根目录的 llm_key.txt；不要把 key 提交到 git。
+
+2. 配置模型（基于仓库根目录文件 Z:\ui-test-agent\setup_env.cmd）：
+   - 打开 setup_env.cmd，找到这一行：
+       set "MODEL=deepseek-flash"
+     当前默认已设为当前窗口使用的 deepseek-flash；要换模型就改这一行的值（例如改成网关支持的 GLM-5.3-Flash）。
+   - 网关地址在同一文件：set "LLM_BASE_URL=https://hmapp.sprocomm.com:6443/hm-api/ai-hub"
+   - 工具路径在同一文件：ANDROID_HOME=E:\SDK 和 PATH（与你本机安装位置不同时才改）。
+   - run_test.cmd 会自动调用 setup_env.cmd，新开 CMD 窗口不需要手动再设。
+
+3. 连接手机并检查授权（显示 device）：
+   adb devices
+   单机接 1 台；双机接 2 台（两台都要显示 device，且都已安装被测应用）。
+
+4. 把本次 APK 路径存入变量（换应用时只改这一行）：
+   set "APK=Z:\mtk_A17_workspace\out_sys\target\product\mssi_64_cn\system_ext\app\XLink\XLink.apk"
+
+====================
+二、三种测试方式与驱动命令
+====================
+都在仓库目录下执行：cd /d Z:\ui-test-agent
+
+1) 按测试用例测试（cases，适合回归/验收）
+   run_test.cmd cases testcases\xlink_selftest.md "%APK%" 60
+   参数：cases 用例文件 [APK路径] [每条用例最大轮数，默认 60]
+   驱动流程（全自动）：
+     run_test.cmd 导入用例 -> run_prepare 预检 APK/主设备/对端设备 -> 回车确认
+     -> run_cases 逐条执行：每条用例先唤醒屏幕、强制停止并重新打开应用；需要双机时自动启动对端应答；
+        测试员按用例步骤用 screen.py 截图+读界面、用 input.py 点击/滑动/输入；
+        每条结束写 verdict.json（判定+score 评分）和 report.md，并抓取 crash/ANR
+     -> check_cases 校验：无有效截图或引用不存在截图标 INVALID；用例期间 crash/ANR 自动改判 FAIL；
+        填写了“预期包含文字”但界面树缺失自动改判 FAIL；FAIL 用例可二次复核（VERIFY=1）
+     -> 生成 summary.md / findings.json；退出码 0=全部通过，2=存在 FAIL/BLOCKED/INVALID/ERROR，1=预检失败
+
+   结果：results\cases_<时间戳>\
+     summary.md      总结：运行信息、综合评分、结果表（用例/判定/评分/截图/说明）、失败详情、问题列表
+     findings.json   机器可读结果：score、counts、cases（含每条的 verdict/score）、issues
+     run_info.json   APK 包名/版本/SHA256、主设备、对端设备、语言/主题/字体、用例源文件
+     local-run.log   完整运行日志（每条耗时、轮数、对端操作次数）
+     cases\TC-xx\   单条结果：verdict.json、report.md、NN.png 截图、NN.txt 界面元素、peer.log 对端记录、
+                     trace.json、agent-output.json（轮数/费用）、device-errors.txt（crash/ANR）
+
+2) 冒烟测试（最简单、最省，建议每次先跑）
+   冒烟不是独立模式，就是“只挑 3~5 条核心用例的小用例文件”，走 cases 完全相同的流程和结果格式。
+   仓库已有 XLink 冒烟用例 testcases\xlink_smoke.md（5 条：启动主界面/总开关/设置页/扫描/Chats 页）：
+     run_test.cmd cases testcases\xlink_smoke.md "%APK%" 25
+   其他应用：复制 testcases\示例-模板.md 写 3~5 条核心流程保存为 testcases\<应用>_smoke.md 即可。
+   冒烟的意义：几分钟、低成本验证“应用能装能开核心页面不崩”，适合每次改动后先过一道门；
+   不能替代完整用例回归；结果同样在 results\cases_<时间戳>\summary.md，看退出码 0 即可快速判断通过。
+3) 新用户探索测试（new，只给 APK，盲测用例以外的问题）
+   run_test.cmd new "%APK%" 150
+   参数：new [APK路径] [最大轮数，默认 150]
+   驱动流程（全自动）：
+     预检 -> 回车确认 -> 以“不自动授权限”方式重装并 pm clear 清空应用数据（真实首次启动）
+     -> 唤醒并启动应用主界面 -> 测试员按固定 6 阶段自主探索（首次启动/权限引导、入口与导航遍历、
+        核心操作、错误与空状态、切后台/重启、无障碍与布局），发现问题写 report.md/findings.json
+     -> 必须填写 findings.json 的 coverage（访问过的界面 areas + 6 个分类 done 或 skipped:原因）
+     -> check_newuser 校验：统计不同界面数、问题引用的截图是否存在、覆盖项是否完整、crash/ANR
+     -> 生成 summary.md / check.json；覆盖等级：充分 / 偏窄 / 不足；退出码 0=充分且无问题，2=有问题或覆盖不足
+   结果：results\new_<时间戳>\
+     summary.md（覆盖等级、界面数、问题列表、评分）、report.md、findings.json（score/issues/coverage）、
+     check.json、NN.png/NN.txt、local-run.log、run_info.json
+
+4) 只重测上次失败的用例（省 token）
+   run_test.cmd retest results\cases_<上次时间戳> "%APK%" 60
+   默认只选上次 FAIL/INVALID/ERROR/NOT_RUN 的用例；跳过 PASS 和 BLOCKED。
+   要连 BLOCKED 一起重测：先 set RETEST_INCLUDE_BLOCKED=1 再执行。
+   新结果写入 results\retest_<时间戳>\；如果所有用例都 PASS 会直接退出不启动模型。
+
+不想记命令：运行 run_test.cmd（不带参数）进入菜单，按提示选 1/2/3/0 并输入路径即可。
+
+====================
+三、测试用例文件格式与模板
+====================
+支持格式：.md（推荐）/ .csv / .tsv / .xlsx（只读第一个工作表，表头在前 10 行内）。
+核心要求：文件必须是结构化表格或 Markdown 用例块，能识别出“步骤”和“预期结果”两列；不是任意文档。
+列名支持中英文别名，带 * 为必填：
+  用例编号（缺省自动 TC-01..）  模块  用例名称  前置条件
+  步骤 *      单元格内换行，或写成 1) ... 2) ... 3) ...
+  预期结果 *  要可观察、可判断的界面结果
+  优先级      blocker / major / minor / cosmetic
+  预期包含文字（可选）  逗号或换行分隔；截图界面树必须包含这些文字，否则自动判 FAIL
+  对端策略（可选，仅双机用例）  accept/接受、accept_calls/接听、reject/拒绝、ignore/不操作
+
+Markdown 块模板（可直接复制）：
+  # 应用自动测试用例
+  全局前置条件: 应用已安装并处于首次启动状态，仅使用测试数据。
+  ## TC-01 冷启动进入首页
+  - 模块: 启动
+  - 前置条件:
+  - 步骤: 1) 启动应用 2) 观察首屏
+  - 预期结果: 3 秒内显示首页且无崩溃
+  - 优先级: major
+  - 预期包含文字: 首页
+  - 对端策略:
+
+CSV/表格模板（一行一条用例，表头示例）：
+  用例编号,模块,用例名称,前置条件,步骤,预期结果,优先级,预期包含文字,对端策略
+  TC-01,启动,冷启动进入首页,,1) 启动应用 2) 观察首屏,3 秒内显示首页且无崩溃,major,首页,
+
+文件位置与示例：
+  Z:\ui-test-agent\testcases\示例-模板.md / 示例-模板.csv   通用模板
+  Z:\ui-test-agent\testcases\xlink_smoke.md                 XLink 5 条冒烟
+  Z:\ui-test-agent\testcases\xlink_selftest.md              XLink 28 条完整用例
+
+测试用例怎样生成（通用流程）：
+  1. 列出应用核心功能/验收点，每条用例只测一个目标；
+  2. 步骤写成可执行的界面操作，使用屏幕上真实可见的文案/控件名；
+  3. 预期结果写“完成后屏幕上应看到什么”，避免“功能正常”这类不可判定的描述；
+  4. 需要登录等状态写进前置条件；需要界面文字硬校验时写“预期包含文字”；
+  5. 需要第二台手机配合时写“对端策略”（见下一节）；
+  6. 保存为 .md/.csv/.xlsx，运行导入失败会指出具体空步骤/空预期/重复编号；
+  7. 新应用先写 3~5 条冒烟用例，稳定后再补全完整回归用例。
+  导入校验命令（可选，单独检查）：python scripts\cases\import_cases.py testcases\<文件>.md -o results\check.json
+
+====================
+四、单机 vs 双机测试的区别
+====================
+单机（只接 1 台手机）：
+  - 所有不含“对端策略”的用例正常执行（启动、设置、扫描、列表、页面交互、布局等）。
+  - 含 accept/accept_calls/reject 的用例自动跳过，记 BLOCKED（0 轮、不调用模型、不花钱），
+    verdict 写“需要双机但未检测到第二台已授权设备”。
+  - 零额外配置，原有单机用例流程不受影响。
+
+双机（同时接 2 台已授权手机，两台都装被测应用）：
+  - run_prepare 自动分配：第一台=主设备（执行用例、截图、出报告），第二台=对端（被自动操作）。
+  - 预检会打印主设备/对端设备型号和序列号；顺序不对时先 set MAIN_SERIAL=主序列号 和 set PEER_SERIAL=对端序列号。
+  - 执行含“对端策略”的用例时，自动启动 scripts\android\peer.py 监听对端屏幕：
+      accept       对端收到 XLink 配对/聊天请求时自动点 Accept（不接来电）
+      accept_calls 还会自动接听来电（Answer/接听）
+      reject       自动点 Reject/Decline
+      ignore       不操作（用于测超时/拒绝后的行为）
+  - 对端应答记录写在 results\...\cases\TC-xx\peer.log，日志会打印“对端自动操作 N 次”。
+  - 注意：对端脚本只做“点接受/拒绝/接听”这类应答，不会替对端发消息或验证对端界面；
+    双臂用例的预期结果请写在主设备上能观察到的现象（例如主设备出现 Connection successful、消息状态变化等）。
+    需要人工操作对端更多功能的场景仍按人工/双机协同验证。
+  - 对端必须已开启 XLink 开关（可被主设备扫描发现）；XLink 对端需保持可接收请求。
+  - 只接 1 台时双机用例自动跳过，不影响单机用例。
+
+====================
+五、常用环境变量（同一个 CMD 先 set 再运行）
+====================
+set NO_CONFIRM=1              跳过回车确认
+set VERIFY=0                  关闭 FAIL 用例二次复核（省 token）
+set CASE_TURNS=60             cases 每条用例最大轮数（也可用命令行第 4 个参数）
+set MAX_TURNS=150             new 模式最大轮数
+set LOCALE=zh-CN              系统语言（默认 en-US）
+set THEME=light               深浅色主题（默认 dark）
+set FONT_SCALE=1.3            字体缩放（默认 1.0）
+set CLEAR_DATA=true           用例模式开始前清空应用数据
+set NO_GRANT=true             安装时不自动授予运行时权限（测 TC-03 首次权限时与 CLEAR_DATA 一起用）
+set CLEAN_BETWEEN=1           cases 每条用例之间都清应用数据（很慢，仅特殊场景）
+set RETEST_INCLUDE_BLOCKED=1  retest 时把 BLOCKED 也一起重测
+set RECORD_VIDEO=true         录屏到结果目录 video（默认 false）
+set MAIN_SERIAL=xxx           指定主设备序列号
+set PEER_SERIAL=yyy           指定对端序列号
+set API_TIMEOUT_MS=180000     单次模型请求超时（默认 180 秒），异常/无输出自动重试一次
+恢复默认：set "变量名="
+
+====================
+六、结果验收与常见问题
+====================
+结果总在仓库根目录 results\ 下：
+  results\cases_<时间戳>\summary.md    用例测试总结（综合评分/结果表/失败详情/问题列表）
+  results\retest_<时间戳>\summary.md   重测总结
+  results\new_<时间戳>\summary.md      新用户测试总结（覆盖等级 充分/偏窄/不足 + 评分）
+
+验收顺序：
+  1. 打开 summary.md，看通过/失败/阻塞统计、综合评分、问题列表；
+  2. 每条 FAIL 和重点 issue 按截图编号打开 cases\TC-xx\NN.png 人工核对；
+  3. crash/ANR 会自动出现在 device-errors.txt 并在校验时改判 FAIL，优先核实；
+  4. BLOCKED 看原因：无对端自动跳过、前置条件不满足、或测试员卡在某一步；
+  5. 对比 findings.json 与上次结果判断回归/新增。
+
+常见问题：
+  中文乱码：run_test.cmd / setup_env.cmd 已内置 chcp 936，不要改成 UTF-8 保存；
+            results 里的 summary.md 是 UTF-8，用记事本/VS Code 打开正常。
+  auth/401：key 错或过期，重新写仓库根目录 llm_key.txt 或 setup_env.cmd sk-hm-你的key。
+  unrecognized_model 警告：只是网关模型名提示，不影响执行。
+  模型慢/无输出：单次请求 180 秒超时，异常自动重试一次；日志会打印 [用例] 模型调用异常(...)，重试一次。
+  手机停在首页/点击无效：脚本每条用例前会唤醒并保持亮屏；确认无锁屏密码/系统权限弹窗/蓝牙弹窗挡在前面。
+  adb 提示 more than one device：同一 CMD 设 MAIN_SERIAL / PEER_SERIAL，或只接一台。
+  只接一台时双机用例全 BLOCKED：正常，接上第二台并安装同一应用后重跑或用 retest。
+
+====================
+七、极简速记
+====================
+1. cd /d Z:\ui-test-agent
+2. 确认 Z:\ui-test-agent\llm_key.txt 有 key，setup_env.cmd 中 MODEL=deepseek-flash
+3. 确认 adb devices（单机 1 台，双机 2 台都 device），set "APK=<APK路径>"
+4. 冒烟：run_test.cmd cases testcases\xlink_smoke.md "%APK%" 25
+   全量：run_test.cmd cases testcases\xlink_selftest.md "%APK%" 60
+   重测失败：run_test.cmd retest results\cases_<上次时间戳> "%APK%" 60
+   新用户：run_test.cmd new "%APK%" 150
+5. 看 results\<新目录>\summary.md

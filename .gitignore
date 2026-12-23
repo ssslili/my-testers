@@ -13,3 +13,6 @@ __pycache__/
 results/
 app.apk
 llm_key.txt
+
+# office temp lock files
+~$*
