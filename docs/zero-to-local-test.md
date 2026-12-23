@@ -23,13 +23,13 @@
 
 ```bash
 cd /z
-git clone https://github.com/ssslili/my-testers.git my-testers-ssslili
-cd /z/my-testers-ssslili
+git clone https://github.com/ssslili/my-testers.git ui-test-agent
+cd /z/ui-test-agent
 ls
 ```
 
 - 只有“云端跑 GitHub Actions”才需要 `gh auth login` 和仓库密钥；**本地部署完全不需要**。
-- 本机已有这个仓库（`Z:\my-testers-ssslili`），可直接用；新电脑才需要 clone。
+- 本机已有这个仓库（`Z:\ui-test-agent`），可直接用；新电脑才需要 clone。
 
 ---
 
@@ -104,7 +104,7 @@ python3 --version
 **检查当前仓库是否已打好补丁：**
 
 ```bash
-cd /z/my-testers-ssslili
+cd /z/ui-test-agent
 grep -n "permission-mode" scripts/android/run_agent.sh
 ```
 
@@ -127,7 +127,7 @@ grep -n "permission-mode\|allowedTools" scripts/android/run_agent.sh
 脚本固定从当前目录读名为 **`app.apk`** 的文件（名字不能改）：
 
 ```bash
-cd /z/my-testers-ssslili
+cd /z/ui-test-agent
 cp "E:/你存放APK的目录/你的应用.apk" app.apk
 ls -lh app.apk
 ```
@@ -265,7 +265,7 @@ adb devices                            # 出现 emulator-5554   device
 用命令安全追加（把 `id/profile/goal` 换成你自己的）：
 
 ```bash
-cd /z/my-testers-ssslili
+cd /z/ui-test-agent
 python - <<'EOF'
 import json
 p = {
@@ -302,7 +302,7 @@ EOF
 先确认：设备已连好（`adb devices` 有且只有一台目标设备）、`app.apk` 已放好、persona id 已存在。然后**在同一个 Git Bash 窗口**执行（把 `<...>` 换成你的值）：
 
 ```bash
-cd /z/my-testers-ssslili
+cd /z/ui-test-agent
 export ANDROID_HOME=/e/SDK
 export PATH="$PATH:/e/SDK/platform-tools:/e/SDK/emulator"
 
@@ -343,10 +343,10 @@ mkdir -p results
 Agent finished (exit 0), N files
 ```
 
-报告位置：`Z:\my-testers-ssslili\results\<你的 PERSONA>/`
+报告位置：`Z:\ui-test-agent\results\<你的 PERSONA>/`
 
 ```bash
-cd /z/my-testers-ssslili
+cd /z/ui-test-agent
 ls -lt results/xlink_bt/          # 按时间看产物
 cat results/xlink_bt/report.md    # 主报告：问题清单+严重度+复现步骤+截图编号+打分
 cat results/xlink_bt/findings.json# 机器可读问题列表
@@ -381,7 +381,7 @@ cat results/agent-output.json | python -c "import json,sys; d=json.load(sys.stdi
 
 ```bash
 # 1) 取仓库（公开，无需登录）
-cd /z && git clone https://github.com/ssslili/my-testers.git my-testers-ssslili && cd my-testers-ssslili
+cd /z && git clone https://github.com/ssslili/my-testers.git ui-test-agent && cd ui-test-agent
 
 # 2) 工具与 Windows 适配
 export ANDROID_HOME=/e/SDK

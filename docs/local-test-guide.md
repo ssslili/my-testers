@@ -36,8 +36,8 @@
 ```bash
 # 1. clone 测试框架仓库
 cd /z
-git clone https://github.com/ssslili/my-testers.git my-testers-ssslili
-cd /z/my-testers-ssslili
+git clone https://github.com/ssslili/my-testers.git ui-test-agent
+cd /z/ui-test-agent
 
 # 2. 检查工具（缺哪个装哪个）
 git --version && openssl version        # Git Bash 自带
@@ -59,7 +59,7 @@ grep -n "permission-mode" scripts/android/run_agent.sh
 
 ```bash
 # 5. 放 APK（必须叫 app.apk，放仓库根目录）
-cp /path/to/XLink.apk /z/my-testers-ssslili/app.apk
+cp /path/to/XLink.apk /z/ui-test-agent/app.apk
 
 # 6. 查看包名/版本/minSdk（确认设备 API 满足 minSdk）
 AAPT2=$(ls $ANDROID_HOME/build-tools/*/aapt2 | sort -V | tail -1)
@@ -88,7 +88,7 @@ adb shell getprop ro.build.version.sdk   # A17 = 37
 
 ```bash
 # 9. 设置环境变量并启动（各变量作用见行内注释）
-cd /z/my-testers-ssslili
+cd /z/ui-test-agent
 export PERSONA=a17                      # personas.json 里的 id
 export APP_ID=com.comm.xlink            # 期望包名（会被 APK 真实包名覆盖）
 export DEVICE="APE403 real phone"       # 写进 prompt 的设备描述
