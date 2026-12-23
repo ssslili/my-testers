@@ -61,7 +61,8 @@ def main(argv=None):
     img = color_filter.apply(Image.open(io.BytesIO(png)).convert("RGB"))
     w, h = img.size
     img.resize((w // 2, h // 2)).save(out / f"{nn}.png")
-    print(f"screenshot: {out}/{nn}.png (screen {w}x{h}; image is half size: multiply positions read on it by 2)")
+    report = [f"screenshot: {out}/{nn}.png (screen {w}x{h}; image is half size: multiply positions read on it by 2)"]
+    print(report[0])
     # Out of the shared storage: the app could show it in a file picker, and a path that picks it would not replay
     adb("shell", "uiautomator", "dump", "/data/local/tmp/ui.xml")
     xml = adb("exec-out", "cat", "/data/local/tmp/ui.xml")
@@ -77,6 +78,7 @@ def main(argv=None):
     except Exception:  # noting the screen must never break seeing it
         pass
     for line in elements(root, w, h):
+        report.append(line)
         print(line)
     try:
         memo = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "density_dpi"
@@ -85,14 +87,39 @@ def main(argv=None):
             memo.write_text(dpi[-1] if dpi else "160")  # last one = override, if any
         check = a11y.android(root, int(memo.read_text()), w, h)
         if check:
+            report.append(check)
             print(check)
     except Exception:  # the check must never break seeing the screen
         pass
     crash = adb("logcat", "-d", "-b", "crash") + adb("logcat", "-d", "AndroidRuntime:E", "ReactNativeJS:E", "*:S")
+    events = adb("logcat", "-d", "-b", "events")
     adb("logcat", "-c")
+    adb("logcat", "-b", "events", "-c")
     lines = [x for x in crash.splitlines() if x.strip() and not x.startswith("-----")]
+    anr = [x for x in events.splitlines() if "am_anr" in x][-5:]
     if lines:
-        print("ERRORS SINCE LAST SCREENSHOT:\n" + "\n".join(lines[-15:]))
+        msg = "ERRORS SINCE LAST SCREENSHOT:\n" + "\n".join(lines[-15:])
+        report.append(msg)
+        print(msg)
+    if anr:
+        msg = "ANR EVENTS SINCE LAST SCREENSHOT:\n" + "\n".join(anr)
+        report.append(msg)
+        print(msg)
+    # Plain-text copy of everything above, so a caller whose console output is
+    # garbled/encrypted (DLP host) can Read <NN>.txt instead.
+    try:
+        (out / f"{nn}.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+    except Exception:
+        pass
+    try:  # keep crash/ANR evidence on disk for the post-run checker, not only in the chat
+        if lines or anr:
+            with open(out / "device-errors.log", "a", encoding="utf-8") as f:
+                for x in lines[-15:]:
+                    f.write(f"[{nn}] CRASH: {x}\n")
+                for x in anr:
+                    f.write(f"[{nn}] ANR: {x}\n")
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

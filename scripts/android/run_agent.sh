@@ -4,8 +4,21 @@
 # installs the app and hands the emulator to Claude Code. The agent's output
 # goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
+cd "$(dirname "$0")/../.." 2>/dev/null || true
+mkdir -p "results/$PERSONA" 2>/dev/null || true
+# Device selection from run_info.json (written by run_prepare): ANDROID_SERIAL makes
+# every adb call below / inside the agent target the main phone, even if a second
+# phone (peer) is connected to the PC for dual-device cases.
+MAIN_SERIAL=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1], encoding="utf-8")).get("device") or {}).get("serial", ""))' "results/$PERSONA/run_info.json" 2>/dev/null || true)
+PEER_SERIAL=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1], encoding="utf-8")).get("peer_device") or {}).get("serial", ""))' "results/$PERSONA/run_info.json" 2>/dev/null || true)
+[ -n "$MAIN_SERIAL" ] && export ANDROID_SERIAL="$MAIN_SERIAL"
+[ -n "$PEER_SERIAL" ] && export PEER_SERIAL="$PEER_SERIAL"
 adb wait-for-device
-mkdir -p "results/$PERSONA"
+# Isolated Claude config for the test agent: no operator memory/skills/hooks mixed in
+if [ -n "${LLM_BASE_URL:-}" ]; then
+  export CLAUDE_CONFIG_DIR="$PWD/results/$PERSONA/.claude-config"
+  mkdir -p "$CLAUDE_CONFIG_DIR" 2>/dev/null || true
+fi
 # 1. Blocked hosts must not resolve to a real IP from inside the emulator
 for h in ${BLOCK_HOSTS:-}; do
   ip=$(adb shell ping -c 1 -W 2 "$h" 2>&1 | head -1 | grep -oE '\(([0-9]{1,3}\.){3}[0-9]{1,3}\)' | tr -d '()')
@@ -28,9 +41,21 @@ export APP_ID
 # named `x; id` would run `id` on the emulator, as root when `adb root` ran above.
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
-adb install -r -g app.apk || adb install -r app.apk
+if [ "${NO_GRANT:-false}" = true ]; then
+  adb install -r app.apk || echo "install failed: app.apk"   # no -g: runtime permission dialogs stay visible
+else
+  adb install -r -g app.apk || adb install -r app.apk
+fi
+if [ "${CLEAR_DATA:-false}" = true ]; then
+  adb shell pm clear "$APP_ID" >/dev/null 2>&1 || true
+  echo "App data cleared (first-launch test)"
+fi
 adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
-[ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
+if [ "${THEME:-light}" = dark ]; then
+  adb shell cmd uimode night yes
+else
+  adb shell cmd uimode night no >/dev/null 2>&1 || true
+fi
 # High contrast text and color blindness filter. Animations are already off on every emulator (disable-animations in the workflow).
 # Color blindness simulation is applied directly to screenshots in scripts/android/screen.py, since SurfaceFlinger's
 # display daltonizer does not affect `adb exec-out screencap`.
@@ -61,37 +86,22 @@ if [ -n "${NETWORK:-}" ]; then
   fi
 fi
 adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
-adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+# Keep the phone awake and unlocked during unattended runs (a sleeping screen drops
+# input events and screencap/UI dumps no longer change)
+adb shell svc power stayon true >/dev/null 2>&1 || true
+adb shell settings put system screen_off_timeout 1800000 >/dev/null 2>&1 || true
+adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+# Some apps (XLink) ship their launcher alias disabled by default, so monkey finds no
+# launcher activity on a fresh install: fall back to the first activity in the manifest.
+MAIN_ACT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("app", {}).get("main_activity", ""))' "results/$PERSONA/run_info.json" 2>/dev/null || true)
+if [ -n "$MAIN_ACT" ]; then
+  echo "Launching $APP_ID/$MAIN_ACT"
+  adb shell am start -n "$APP_ID/$MAIN_ACT" >/dev/null 2>&1 || true
+else
+  adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+fi
 adb logcat -c; sleep 5
-# map=changes: what changed since the kept map of this app, with no model. The robot maps the app
-# (scripts/android/crawl.py), scripts/map_diff.py compares it with traces/<app>/map.json, then the
-# kept traces of replay_traces, if any, replay once each below: a trace that still passes went
-# through screens that did not change. No agent is called (docs/dashboard.md, "Only what changed")
-if [ "${MAP:-none}" = changes ]; then
-  CHANGES_DIR="results/$PERSONA/changes-map"
-  ECR_REAL_ADB="$(command -v adb)"; export ECR_REAL_ADB   # the shim's real adb: without it the robot sees nothing
-  PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/android/crawl.py "$CHANGES_DIR" --app-id "$APP_ID" --persona "$PERSONA" || true
-  KEPT=$(python3 scripts/map_diff.py find --app-id "$APP_ID" --traces "${REPLAY_TRACES:-traces}" 2>/dev/null)
-  if [ -n "$KEPT" ]; then
-    python3 scripts/map_diff.py compare "$KEPT" "$CHANGES_DIR" || true
-  else
-    python3 scripts/map_diff.py save "$CHANGES_DIR" --app-id "$APP_ID" --out "results/$PERSONA/map.json" || true
-    echo "changes: no kept map for this app yet. This run's map is results/$PERSONA/map.json in the encrypted results: commit it as traces/<app>/map.json"
-  fi
-  REPLAY_TIMES=1   # a check of what changed, not a measure of flakiness
-  [ -n "${REPLAY_TRACES:-}" ] || { echo "Changes checked, $(find "results/$PERSONA" -type f | wc -l) files"; exit 0; }
-fi
-# Replays only (replay_traces): the traces kept in that folder for this persona are replayed on this
-# phone, several times, with no agent and no model key (scripts/replay_set.py, docs/replay.md)
-if [ -n "${REPLAY_TRACES:-}" ]; then
-  # repair: "3" or "3, public" (scripts/repair.py): proposals of the agent, checked by ecr repair
-  REPAIR_N=$(printf '%s' "${REPAIR:-}" | tr -cd '0-9' | cut -c1); case "${REPAIR:-}" in *public*) export PUBLIC_PROPOSALS=true ;; esac
-  [ -n "$REPAIR_N" ] && [ "$REPAIR_N" != 0 ] && { source scripts/llm_env.sh || exit 1; }
-  python3 scripts/replay_set.py "$REPLAY_TRACES" --persona "$PERSONA" --ecr .ecr --out "results/$PERSONA" \
-    --times "${REPLAY_TIMES:-20}" --closed-group "${REPLAY_CLOSED_GROUP:-}" --apk app.apk --repair "${REPAIR_N:-0}" || true   # never fails the run
-  echo "Replays finished, $(find "results/$PERSONA" -type f | wc -l) files"
-  exit 0
-fi
 # 4. Optional screen recording, kept in results/ (encrypted like the rest)
 REC=""
 if [ "${RECORD_VIDEO:-false}" = true ]; then
@@ -118,73 +128,39 @@ export ECR_REAL_ADB
 # The app under test writes the text this agent reads, so a tool grant is a trust boundary.
 # Read is the files the briefs name (not the workspace: .git/config holds a token), writes stay
 # in results/. No `cat`: Read covers the same files.
-ALLOWED="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)"
 SETTINGS="Device: ${DEVICE}, font scale x${FONT_SCALE:-1.0}, theme ${THEME:-light}${A11Y}, language $LOCALE."
 CODE=0
-# The map maker's agent, for the forms the robot could not pass: map_agent <model> <folder>
-map_agent() {
-  local model=$1 dir=$2
-  mkdir -p "$dir"
-  ECR_ACTION_LOG="$PWD/$dir/actions.tsv"; export ECR_ACTION_LOG; : > "$ECR_ACTION_LOG"
-  adb shell am force-stop "$APP_ID"; adb shell pm clear "$APP_ID" >/dev/null   # a clean start, as the trace's launchApp
-  adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 6
-  PATH="$PWD/scripts/android/shim:$PATH" claude -p "Read briefs/map.md and personas.json. A robot with no model already mapped this app: results/$PERSONA/report.md lists the screens it found and, under 'Forms the robot could not pass', the forms where it stopped. Do not map again what it found: go to each of those forms, find what they need to go further (test data only) and map the screens behind them. Your folder is $dir: take screenshots with python3 scripts/android/screen.py $dir NN, and write report.md and findings.json there. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS" \
-    --model "$model" --max-turns 200 --output-format json --permission-mode bypassPermissions \
+MODE="${MODE:-}"
+if [ "$MODE" = cases ]; then
+  # Imported test cases: scripts/cases/run_cases.py runs one agent session per case
+  source scripts/llm_env.sh || exit 1
+  ARGS="--cases-json results/$PERSONA/cases.json --out results/$PERSONA --app-id $APP_ID --persona $PERSONA --turns ${CASE_TURNS:-60}"
+  case "${VERIFY:-}" in ""|0|false|no) ;; *) ARGS="$ARGS --verify 1" ;; esac
+  case "${CLEAN_BETWEEN:-}" in ""|0|false|no) ;; *) ARGS="$ARGS --clean-between 1" ;; esac
+  python3 scripts/cases/run_cases.py $ARGS
+  CODE=$?
+elif [ "$MODE" = new ]; then
+  # New-user blind exploration: no app-specific goal, generic briefs/newuser.md
+  source scripts/llm_env.sh || exit 1
+  APP_NAME=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("app", {}).get("app_name", ""))' "results/$PERSONA/run_info.json" 2>/dev/null || true)
+  ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"; export ECR_ACTION_LOG; : > "$ECR_ACTION_LOG"
+  PATH="$PWD/scripts/android/shim:$PATH" claude -p "Read ${NEWUSER_BRIEF:-briefs/newuser.md} first, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID APP_NAME=${APP_NAME:-unknown}. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)." \
+    --model "${MODEL:-sonnet}" --max-turns "${MAX_TURNS:-150}" --output-format json --permission-mode bypassPermissions \
     > results/agent-output.json 2> results/agent-errors.txt
   CODE=$?
   python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
-  python3 scripts/ecr_trace.py "$dir" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true
-}
-case "${MAP:-none}" in
-  robot|robot+agent|robot+haiku)
-    PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/android/crawl.py "results/$PERSONA" --app-id "$APP_ID" --persona "$PERSONA" || true
-    BLOCKED=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("blocked", [])))' "results/$PERSONA/findings.json" 2>/dev/null || echo 0)
-    if [ "$MAP" != robot ] && [ "$BLOCKED" -gt 0 ]; then
-      source scripts/llm_env.sh || exit 1
-      AGENT_DIR="results/$PERSONA/agent"
-      # robot+haiku: Haiku tries the forms first; the model input (Sonnet by default) is
-      # called only when Haiku opened no screen the robot had not found
-      if [ "$MAP" = robot+haiku ] && [ -z "${LLM_BASE_URL:-}" ] && [ "${MODEL:-sonnet}" != haiku ]; then
-        map_agent haiku "$AGENT_DIR"
-        NEW=$(python3 scripts/map_stats.py "results/$PERSONA" --agent-output results/agent-output.json --new-by-agent 2>/dev/null || echo 0)
-        if [ "${NEW:-0}" -gt 0 ]; then
-          echo "map: Haiku opened $NEW more screens, no larger model called"
-        else
-          echo "map: Haiku opened no new screen, the forms go to ${MODEL:-sonnet}"
-          mv "$AGENT_DIR" "results/$PERSONA/agent-haiku"; mv results/agent-output.json results/agent-output-haiku.json
-          map_agent "${MODEL:-sonnet}" "$AGENT_DIR"
-        fi
-      else
-        map_agent "${MODEL:-sonnet}" "$AGENT_DIR"
-      fi
-    elif [ "$MAP" != robot ]; then
-      echo "map: the robot passed every form, no agent called"
-    fi
-    python3 scripts/map_stats.py "results/$PERSONA" --agent-output results/agent-output.json --haiku-output results/agent-output-haiku.json || true ;;
-  *)
-    source scripts/llm_env.sh || exit 1
-    ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
-    export ECR_ACTION_LOG
-    : > "$ECR_ACTION_LOG"
-    PATH="$PWD/scripts/android/shim:$PATH" claude -p "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)." \
-      --model "${MODEL:-sonnet}" --max-turns "${MAX_TURNS:-400}" --output-format json --permission-mode bypassPermissions \
-      > results/agent-output.json 2> results/agent-errors.txt
-    CODE=$?
-    python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
-    python3 scripts/ecr_trace.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true   # never fails the run
-    # When traces are kept for this persona and app (traces/<app>/<persona>/): did the agent reach their last screen?
-    python3 scripts/goal_check.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" || true
-    ;;
-esac
+  python3 scripts/ecr_trace.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true
+  { echo "=== crash ==="; adb logcat -b crash -d 2>/dev/null | grep -v '^---' || true
+    echo "=== events ==="; adb logcat -b events -d 2>/dev/null | grep -E 'am_anr|am_crash' || true; } > "results/$PERSONA/device-errors.txt"
+  python3 scripts/cases/check_newuser.py --out "results/$PERSONA" --app-id "$APP_ID"
+  CODE=$?
+else
+  echo "Unknown MODE='${MODE}' (only cases / new are supported)" >&2
+  CODE=2
+fi
 if [ -n "$REC" ]; then
   touch /tmp/stop-rec; adb shell pkill -INT screenrecord; sleep 4; kill "$REC" 2>/dev/null
   mkdir -p "results/$PERSONA/video"
   for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^rec_'); do adb pull "/data/local/tmp/$f" "results/$PERSONA/video/" >/dev/null 2>&1; done
-fi
-# 6. Optional: the path just written is replayed on the same phone, with no model (docs/replay.md)
-if [ "${REPLAY_PATH:-false}" = true ]; then
-  for d in "results/$PERSONA" "results/$PERSONA"/map-* "results/$PERSONA/agent"; do
-    [ -f "$d/trace.json" ] && { python3 scripts/ecr_replay.py "$d" --ecr .ecr --persona "$PERSONA" || true; }   # never fails the run
-  done
 fi
 echo "Agent finished (exit $CODE), $(find "results/$PERSONA" -type f | wc -l) files"

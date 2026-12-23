@@ -1,4 +1,5 @@
 @echo off
+chcp 936 >nul
 rem 固定网关与工具路径配置
 rem 用法1: setup_env.cmd sk-hm-你的key
 rem 用法2: 已设置过 LLM_API_KEY 或存在 llm_key.txt 时，直接 setup_env.cmd
@@ -7,7 +8,7 @@ rem 说明: 在 CMD 窗口直接运行本脚本后，变量只在当前窗口有效
 set "ANDROID_HOME=E:\SDK"
 set "PATH=E:\Git\Git\usr\bin;E:\SDK\platform-tools;E:\SDK\emulator;C:\Users\Administrator\AppData\Roaming\npm;%PATH%"
 set "LLM_BASE_URL=https://hmapp.sprocomm.com:6443/hm-api/ai-hub"
-set "MODEL=GLM-5.3-Flash"
+set "MODEL=deepseek-flash"
 
 if not "%~1"=="" set "LLM_API_KEY=%~1"
 if not defined LLM_API_KEY if exist "%~dp0llm_key.txt" set /p LLM_API_KEY=<"%~dp0llm_key.txt"
