@@ -3,3 +3,5 @@
 *.py text eol=lf
 *.yml text eol=lf
 scripts/android/shim/* text eol=lf
+# cmd.exe requires CRLF even when core.autocrlf is disabled.
+*.cmd text eol=crlf
