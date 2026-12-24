@@ -45,6 +45,12 @@ def select_device(output, serial=None):
     return serial
 
 
+def locked(power, policy, windows):
+    return ("mWakefulness=Asleep" in power or "isStatusBarKeyguard=true" in windows
+            or any(line.strip() in ("showing=true", "inputRestricted=true")
+                   for line in policy.partition("KeyguardServiceDelegate")[2].splitlines()))
+
+
 def point(tree, kind, value):
     attr = "resource-id" if kind == "tap-id" else "text"
     nodes = [n for n in tree.iter("node") if n.get("enabled") != "false" and

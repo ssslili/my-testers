@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "scripts/cases"))
-from device import Device, PACKAGE, check_png, find_adb
+from device import Device, PACKAGE, check_png, find_adb, locked
 
 
 def install_adb():
@@ -66,9 +66,10 @@ def main():
             checks["adb"] = find_adb()
             dev = Device(args.serial, args.package)
             report.update(dev.describe())
-            checks["screenshot"] = check_png(dev.screenshot())
-            if "mWakefulness=Asleep" in dev.shell("dumpsys", "power") or "isStatusBarKeyguard=true" in dev.shell("dumpsys", "window"):
+            if locked(dev.shell("dumpsys", "power"), dev.shell("dumpsys", "window", "policy"),
+                      dev.shell("dumpsys", "window")):
                 raise ValueError("Wake and unlock the device, then retry")
+            checks["screenshot"] = check_png(dev.screenshot())
             try:
                 checks["ui_nodes"] = sum(1 for _ in dev.tree().iter("node"))
             except Exception as err:

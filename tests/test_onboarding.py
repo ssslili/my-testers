@@ -11,7 +11,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts/cases"
 sys.path.insert(0, str(SCRIPTS))
-from device import select_device, check_png, point
+from device import locked, select_device, check_png, point
 from verify_run import verify, read
 
 
@@ -35,6 +35,11 @@ class Checks(unittest.TestCase):
     def load_cases(self, name):
         self.assertEqual(self.call("import_cases.py",ROOT/"testcases"/name,"-o",self.cases),0)
         return read(self.cases)["cases"]
+
+    def test_keyguard(self):
+        self.assertTrue(locked("", "KeyguardServiceDelegate\n  showing=true\n  inputRestricted=true", ""))
+        self.assertTrue(locked("mWakefulness=Asleep", "", ""))
+        self.assertFalse(locked("", "KeyguardServiceDelegate\n  showing=false\n  inputRestricted=false", ""))
 
     def test_device_selection(self):
         self.assertEqual(select_device("List of devices attached\nA device"),"A")
