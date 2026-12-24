@@ -1,5 +1,9 @@
 # 本地部署 UI 智能测试工具
 
+**Codex / GPT 首次接入**　请先读 [AGENTS.md](AGENTS.md)。在本目录运行 `python bootstrap.py` 检查真机，再按 [GPT_MODE.md](GPT_MODE.md) 进行录音机冒烟。无需网关 Key。下文为独立的 API 模式。
+
+
+
 基于真机（1 台单机 / 2 台双机）的 APK 自动化 UI 测试工具：支持现有用例回归、冒烟门禁、新用户盲测、失败重测，自动截图取证并输出可追溯报告。
 
 ## 快速开始
@@ -7,7 +11,7 @@
 详细操作见 `docs/本地部署测试工具.txt`，介绍 PPT 见 `docs/本地部署UI测试工具介绍.pptx`。
 
 ```cmd
-cd /d Z:\ui-test-agent
+cd /d D:\QA\my-testers
 echo sk-hm-你的key> llm_key.txt
 adb devices
 set "APK=你的APK路径.apk"

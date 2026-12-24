@@ -130,7 +130,7 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
-if not defined DEVICE set "DEVICE=APE403 real phone"
+if not defined DEVICE set "DEVICE=Android real phone"
 if not defined LOCALE set "LOCALE=en-US"
 if not defined FONT_SCALE set "FONT_SCALE=1.0"
 if not defined THEME set "THEME=dark"
@@ -247,7 +247,7 @@ goto run_agent
 :run_agent
 echo 开始测试 PERSONA=%PERSONA% MODE=%MODE% APP_ID=%APP_ID%
 echo 日志文件: %RUN_DIR%\local-run.log
-E:\Git\Git\bin\bash.exe scripts\android\run_agent.sh > "%RUN_DIR%\local-run.log" 2>&1
+"%GIT_BASH%" scripts\android\run_agent.sh > "%RUN_DIR%\local-run.log" 2>&1
 set "RC=%ERRORLEVEL%"
 echo 测试结束 exit=%RC%
 type "%RUN_DIR%\local-run.log"

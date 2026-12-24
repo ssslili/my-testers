@@ -76,7 +76,7 @@ def claude_binary():
 
 
 def drive_path(path):
-    """Convert a UNC path (\\server\share\...) to its mapped drive form when possible."""
+    r"""Convert a UNC path (\\server\share\...) to its mapped drive form when possible."""
     raw = str(path)
     if os.name != "nt" or not raw.startswith("\\\\"):
         return raw

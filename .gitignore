@@ -16,3 +16,7 @@ llm_key.txt
 
 # office temp lock files
 ~$*
+
+/.tools/
+/run_test_local.cmd
+/setup_env_local.cmd

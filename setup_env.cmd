@@ -5,8 +5,15 @@ rem 用法1: setup_env.cmd sk-hm-你的key
 rem 用法2: 已设置过 LLM_API_KEY 或存在 llm_key.txt 时，直接 setup_env.cmd
 rem 说明: 在 CMD 窗口直接运行本脚本后，变量只在当前窗口有效
 
-set "ANDROID_HOME=E:\SDK"
-set "PATH=E:\Git\Git\usr\bin;E:\SDK\platform-tools;E:\SDK\emulator;C:\Users\Administrator\AppData\Roaming\npm;%PATH%"
+if not defined ANDROID_HOME if defined ANDROID_SDK_ROOT set "ANDROID_HOME=%ANDROID_SDK_ROOT%"
+if not defined ANDROID_HOME set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+if not defined GIT_BASH for /f "delims=" %%G in ('where git.exe 2^>nul') do if not defined GIT_BASH if exist "%%~dpG..\bin\bash.exe" set "GIT_BASH=%%~dpG..\bin\bash.exe"
+if not defined GIT_BASH set "GIT_BASH=%ProgramFiles%\Git\bin\bash.exe"
+if not exist "%GIT_BASH%" (
+  echo Missing Git Bash. Set GIT_BASH to the full path of bash.exe.
+  exit /b 1
+)
+for %%G in ("%GIT_BASH%") do set "PATH=%%~dpG..\usr\bin;%ANDROID_HOME%\platform-tools;%ANDROID_HOME%\emulator;%APPDATA%\npm;%PATH%"
 set "LLM_BASE_URL=https://hmapp.sprocomm.com:6443/hm-api/ai-hub"
 set "MODEL=deepseek-flash"
 

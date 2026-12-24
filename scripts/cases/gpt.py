@@ -3,19 +3,25 @@ import json, re, subprocess as sp, sys
 from datetime import datetime
 from pathlib import Path
 from common import safe_name
+from device import Device
+import os
+import time
+import xml.etree.ElementTree as ET
+
+os.chdir(Path(__file__).resolve().parents[2])
+
 
 def save(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf8")
 
-def adb(*args):
-    return sp.check_output(["adb", "-s", serial, *args], timeout=25)
-
-def shell(*args):
-    return adb("shell", *args).decode("utf8", "replace").strip()
-
 def script(name, *args):
     return sp.call([sys.executable, str(Path(__file__).with_name(name+".py")), *args])
 
+if sys.argv[1:2]==["doctor"]:
+    sys.exit(sp.call([sys.executable,"bootstrap.py",*sys.argv[2:]]))
+if sys.argv[1:2]==["devices"]:
+    from device import find_adb
+    sys.exit(sp.call([find_adb(),"devices","-l"]))
 if len(sys.argv)<3:
     sys.exit("run_gpt.cmd init RUN CASEFILE PACKAGE [SERIAL] | list RUN | snap RUN ID | judge RUN ID PASS/FAIL/BLOCKED ACTUAL | report RUN")
 op, name, *args = sys.argv[1:]
@@ -26,34 +32,47 @@ info = root/"run_info.json"
 cases = root/"cases.json"
 if op=="init":
     source, package, *devices = args
-    if not re.fullmatch(r"[\w.]+",package):
-        sys.exit("Invalid package")
-    serial = devices[0] if devices else sp.check_output(["adb","get-serialno"],text=True).strip()
-    details = shell("dumpsys","package",package)
-    if not shell("pm","path",package).startswith("package:"):
-        sys.exit("App missing")
-    data = dict(engine="codex",started_at=datetime.now().isoformat(),
-        app=dict(package=package,app_name=package.split(".")[-1],
-            version_name=re.search(r"versionName=(\S+)",details)[1],
-            version_code=re.search(r"versionCode=(\d+)",details)[1]),
-        device=dict(serial=serial,model=shell("getprop","ro.product.model"),
-            android_release=shell("getprop","ro.build.version.release")))
+    if len(devices)>1:
+        sys.exit("Expected one serial")
+    dev=Device(devices[0] if devices else None, package)
+    data=dict(engine="codex", started_at=datetime.now().isoformat(),
+              event_start=dev.event_time(), **dev.describe())
+    if root.exists():
+        sys.exit("Batch exists. Choose a new name.")
     root.mkdir(parents=True)
     if script("import_cases",source,"-o",cases):
         sys.exit(1)
     save(info,data)
+    print(json.dumps(data,ensure_ascii=False))
     sys.exit(0)
 data=json.loads(info.read_text(encoding="utf8"))
 serial=data["device"]["serial"]
-if op=="launch":
-    print(shell("monkey","-p",data["app"]["package"],"-c","android.intent.category.LAUNCHER","1"))
-    sys.exit(0)
-if op=="tap":
-    x,y=map(int,args)
-    if not any("mCurrentFocus" in line and data["app"]["package"]+"/" in line for line in shell("dumpsys","window").splitlines()):
-        sys.exit("Target app not focused")
-    shell("input","tap",str(x),str(y))
-    sys.exit(0)
+if op=="verify":
+    sys.exit(script("verify_run",root,*args))
+if op in ("launch","tap","tap-text","tap-id","swipe","back","wait","snap","snapshot","logcat"):
+    dev=Device(serial,data["app"]["package"])
+    if op=="launch":
+        print(dev.shell("monkey","-p",dev.package,"-c","android.intent.category.LAUNCHER","1"))
+        sys.exit(0)
+    if op=="wait":
+        seconds=float(args[0])
+        if not 0<=seconds<=60:
+            sys.exit("Wait must be 0 to 60 seconds")
+        time.sleep(seconds)
+        sys.exit(0)
+    if op in ("tap","tap-text","tap-id","swipe","back"):
+        dev.require_focus()
+        if op=="tap":
+            dev.tap(*map(int,args))
+        elif op in ("tap-text","tap-id"):
+            from device import point
+            dev.tap(*point(dev.tree(),op,args[0]))
+        elif op=="swipe":
+            x,y,u,v=map(int,args)
+            dev.shell("input","swipe",x,y,u,v,350)
+        else:
+            dev.shell("input","keyevent","4")
+        sys.exit(0)
 if op=="report":
     result=script("check_cases","--cases",cases,"--out",root,"--verify","0","--app-id",data["app"]["package"])
     summary=root/"summary.md"
@@ -69,6 +88,9 @@ if op=="report":
         with summary.open("a",encoding="utf8") as out:
             out.write("\n".join(lines))
     sys.exit(result)
+if op=="info":
+    print(info.read_text(encoding="utf8"))
+    sys.exit(0)
 if op=="list":
     print(cases.read_text(encoding="utf8"))
     sys.exit(0)
@@ -77,14 +99,43 @@ if cid not in [str(c["id"]) for c in json.loads(cases.read_text(encoding="utf8")
     sys.exit("Unknown case")
 folder=root/"cases"/safe_name(cid)
 folder.mkdir(parents=True,exist_ok=True)
-if op=="snap":
-    png=adb("exec-out","screencap","-p")
-    if not png.startswith(b"\x89PNG") or b"IEND" not in png[-12:]:
-        sys.exit("Invalid screenshot")
+if op in ("snap","snapshot"):
+    dev.require_focus()
+    png=dev.screenshot()
     target=folder/(f"{1+max([int(x.stem) for x in folder.glob('*.png')]+[0]):02d}"+".png")
     target.write_bytes(png)
     print(target)
-elif op=="judge":
+    if op=="snapshot":
+        try:
+            tree=dev.tree()
+            if not any(n.get("package")==dev.package for n in tree.iter("node")):
+                raise ValueError("Stale UI tree, inspect PNG instead")
+            ET.ElementTree(tree).write(target.with_suffix(".xml"),encoding="utf-8")
+            for node in tree.iter("node"):
+                if node.get("package")==dev.package and node.get("clickable")=="true":
+                    print(*(node.get(k,"") for k in ("resource-id","content-desc","bounds")))
+        except Exception as err:
+            print("UI tree unavailable, inspect PNG:",err,file=sys.stderr)
+elif op in ("judge","logcat"):
+    if op=="judge" and (folder/"verdict.json").exists():
+        sys.exit("Already judged. Use a new batch for retest.")
+    if data.get("event_start"):
+        try:
+            device=Device(serial,data["app"]["package"])
+            errors=device.errors(data["event_start"])
+            with (folder/"device-errors.txt").open("a",encoding="utf8") as log:
+                if errors:
+                    log.write(errors+"\n")
+            print("Device events:", errors or "none")
+            if op=="judge":
+                data["event_start"]=device.event_time()
+            save(info,data)
+        except Exception as err:
+            print("WARNING: device events unavailable:",err,file=sys.stderr)
+            (folder/"events-unavailable.txt").write_text(str(err),encoding="utf8")
+    if op=="logcat":
+        sys.exit(0)
+
     _, verdict, actual=args
     screens=sorted(p.name for p in folder.glob("*.png"))
     if verdict not in ("PASS","FAIL","BLOCKED") or not actual.strip() or (not screens and verdict!="BLOCKED"):
