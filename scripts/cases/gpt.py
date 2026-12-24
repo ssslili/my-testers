@@ -3,7 +3,8 @@ import json, re, subprocess as sp, sys
 from datetime import datetime
 from pathlib import Path
 from common import safe_name
-from device import Device
+from device import Device, locked
+import levels
 import os
 import time
 import xml.etree.ElementTree as ET
@@ -22,14 +23,42 @@ if sys.argv[1:2]==["doctor"]:
 if sys.argv[1:2]==["devices"]:
     from device import find_adb
     sys.exit(sp.call([find_adb(),"devices","-l"]))
+def level_command(op, args, root=None):
+    try:
+        opts, batch = levels.plan(args)
+        print(json.dumps(batch["strategy"], ensure_ascii=False, indent=2))
+        if op == "plan":
+            return
+        if root.exists():
+            sys.exit("Batch exists. Choose a new name.")
+        dev = Device(opts.serial, opts.package)
+        if locked(dev.shell("dumpsys","power"), dev.shell("dumpsys","window","policy"),
+                  dev.shell("dumpsys","window")):
+            sys.exit("Wake and unlock the device, then retry")
+        data = dict(engine="codex", level=opts.level, started_at=datetime.now().isoformat(),
+                    event_start=dev.event_time(), **dev.describe())
+        root.mkdir(parents=True)
+        save(root/"cases.json", batch)
+        save(root/"run_info.json", data)
+        print(root)
+    except (OSError, ValueError) as exc:
+        sys.exit(str(exc))
+
+
+if sys.argv[1:2] == ["plan"]:
+    level_command("plan", sys.argv[2:])
+    sys.exit(0)
 if len(sys.argv)<3:
-    sys.exit("run_gpt.cmd init RUN CASEFILE PACKAGE [SERIAL] | list RUN | snap RUN ID | judge RUN ID PASS/FAIL/BLOCKED ACTUAL | report RUN")
+    sys.exit("run_gpt.cmd plan LEVEL PACKAGE | start RUN LEVEL PACKAGE | discover RUN ... | finish RUN ... | init RUN CASEFILE PACKAGE [SERIAL] | list RUN | snap RUN ID | judge RUN ID PASS/FAIL/BLOCKED ACTUAL | report RUN")
 op, name, *args = sys.argv[1:]
 if not re.fullmatch("[a-zA-Z0-9_-]+", name):
     sys.exit("Invalid run name")
 root = Path("results") / ("gpt_"+name)
 info = root/"run_info.json"
 cases = root/"cases.json"
+if op == "start":
+    level_command(op, args, root)
+    sys.exit(0)
 if op=="init":
     source, package, *devices = args
     if len(devices)>1:
@@ -47,6 +76,30 @@ if op=="init":
     sys.exit(0)
 data=json.loads(info.read_text(encoding="utf8"))
 serial=data["device"]["serial"]
+if op in ("discover", "finish"):
+    try:
+        levels.explore(root, op, args)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    sys.exit(0)
+if data.get("level") == "L4" and op not in ("info","list","verify","report"):
+    meta = levels.read(cases)["strategy"]
+    if "stop" in meta:
+        sys.exit("Exploration closed. Start a new batch.")
+    if op not in ("launch","observe","wait"):
+        if not meta["ids"] or levels.case_path(root,meta["ids"][-1]).exists():
+            sys.exit("Register a new scene with discover before acting.")
+        if op in ("snap","snapshot","judge","logcat") and args[:1] != meta["ids"][-1:]:
+            sys.exit("Use the current exploration ID.")
+if op == "observe":
+    if data.get("level") != "L4":
+        sys.exit("observe is for L4 only")
+    dev = Device(serial, data["app"]["package"])
+    dev.require_focus()
+    target = root / ("view_" + datetime.now().strftime("%H%M%S_%f") + ".png")
+    target.write_bytes(dev.screenshot())
+    print(target)
+    sys.exit(0)
 if op=="verify":
     sys.exit(script("verify_run",root,*args))
 if op in ("launch","tap","tap-text","tap-id","swipe","back","wait","snap","snapshot","logcat"):
@@ -74,6 +127,11 @@ if op in ("launch","tap","tap-text","tap-id","swipe","back","wait","snap","snaps
             dev.shell("input","keyevent","4")
         sys.exit(0)
 if op=="report":
+    batch = levels.read(cases)
+    try:
+        levels.validate(batch, data)
+    except ValueError as exc:
+        sys.exit(str(exc))
     result=script("check_cases","--cases",cases,"--out",root,"--verify","0","--app-id",data["app"]["package"])
     summary=root/"summary.md"
     if result in (0,2) and summary.exists():
@@ -87,6 +145,8 @@ if op=="report":
             lines.append(notes.read_text(encoding="utf8"))
         with summary.open("a",encoding="utf8") as out:
             out.write("\n".join(lines))
+        if "strategy" in batch:
+            levels.render(root, batch)
     sys.exit(result)
 if op=="info":
     print(info.read_text(encoding="utf8"))

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from common import safe_name
 from device import check_png
+from levels import validate, coverage
 
 
 def read(path):
@@ -13,9 +14,15 @@ def read(path):
 
 def verify(root, recorder=False):
     info = read(root / "run_info.json")
-    ids = [str(c["id"]) for c in read(root / "cases.json")["cases"]]
+    batch = read(root / "cases.json")
+    validate(batch, info)
+    ids = [str(c["id"]) for c in batch["cases"]]
     result = read(root / "findings.json")
     summary = (root / "summary.md").read_text(encoding="utf8")
+    if "strategy" in batch:
+        meta = batch["strategy"]
+        if read(root/"coverage.json") != coverage(batch, result) or f"## {meta['level']} {meta['title']}" not in summary:
+            raise ValueError("Missing or stale level report")
     rows = result["cases"]
     if not ids or len(set(ids)) != len(ids) or ids != [r["id"] for r in rows]:
         raise ValueError("Case list mismatch")
@@ -43,6 +50,8 @@ def verify(root, recorder=False):
         if set(names) != {n+".png" for n in row["screens"]}:
             raise ValueError(f"{cid}: screenshot list changed")
         minimum = 0 if row["verdict"] == "BLOCKED" else 1
+        if row["verdict"] == "PASS":
+            minimum = batch.get("strategy", {}).get("min_screens", {}).get(cid, 1)
         if recorder and row["verdict"] == "PASS":
             minimum = [1, 2, 3, 2, 2][i]
         if len(set(names)) < minimum:

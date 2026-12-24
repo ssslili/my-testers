@@ -1,5 +1,7 @@
 # GPT 真机模式
 
+**分级任务请先读 [README](README.md)。** 新入口为 plan LEVEL PACKAGE 和 start RUN LEVEL PACKAGE。L0 只验接入，L1～L3 累计选例，L4 使用 observe、discover 和 finish。所有分级批次执行 verify RUN，不要加 --recorder。下方为原 init 流程。
+
 把以下请求交给具备终端、截图查看与 ADB 权限的 Agent 即可。命令行提供设备工具，由会话读图决策。
 
 > 请从 https://github.com/ssslili/my-testers 克隆项目，按 AGENTS.md 自主部署，用 GPT 模式执行 Android 测试机的完整录音机冒烟测试。允许短时录音和回放新文件，保留历史数据，验证报告并返回结果。
