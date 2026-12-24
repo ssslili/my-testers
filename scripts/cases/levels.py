@@ -14,6 +14,10 @@ LEVELS = {"L0": "接入验证", "L1": "冒烟测试", "L2": "功能测试",
           "L3": "完整回归", "L4": "探索测试"}
 GROUPS = ("功能", "异常", "边界", "兼容性")
 RECORDER = "com.android.soundrecorder"
+BUILTINS = {
+    RECORDER: ("recorder_levels.md", [1, 2, 3, 2, 2]),
+    "com.android.deskclock": ("osclock_levels.md", [1, 2, 1, 1, 4, 2, 3, 3, 1]),
+}
 
 
 def read(path):
@@ -92,12 +96,14 @@ def plan(args):
         batch["source"] = "exploration"
     else:
         source = opts.cases
+        if opts.package in BUILTINS:
+            filename, minima = BUILTINS[opts.package]
+            default = Path("testcases") / filename
+            source = source or default
+            if source.resolve() == default.resolve():
+                meta["min_screens"] = {f"TC-{i:02}": n for i,n in enumerate(minima,1)}
         if source is None:
-            if opts.package != RECORDER:
-                raise ValueError("请用 --cases 指定该应用的分级用例（见 README）")
-            source = Path("testcases/recorder_levels.md")
-        if opts.package == RECORDER and source.resolve() == Path("testcases/recorder_levels.md").resolve():
-            meta["min_screens"] = dict(zip([f"TC-{i:02}" for i in range(1,6)], [1,2,3,2,2]))
+            raise ValueError("请用 --cases 指定该应用的分级用例（见 README）")
         raw, pre = load_cases(source)
         items = select(raw, level)
         batch.update(source=str(source.resolve()), global_precondition=pre,

@@ -29,6 +29,14 @@ class Levels(unittest.TestCase):
             self.assertEqual(b["strategy"]["ids"][:len(ids)],ids)
             ids = b["strategy"]["ids"]
 
+    def test_osclock(self):
+        for level, size in (("L1",4),("L2",6),("L3",9)):
+            _, batch = plan([level,"com.android.deskclock"])
+            self.assertEqual(len(batch["cases"]),size)
+            self.assertEqual(batch["strategy"]["min_screens"]["TC-05"],4)
+        with self.assertRaises(ValueError):
+            plan(["L1","com.google.android.deskclock"])
+
     def test_wrong_target_and_missing_labels(self):
         with self.assertRaises(ValueError):
             plan(["L1","org.example.notes"])

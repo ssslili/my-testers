@@ -67,7 +67,22 @@ plan 不写文件。下列 start **选一行**，每次换新的批次名。录�
 
 常用操作为 `tap-id RUN 完整资源ID`、`tap-text RUN "按钮文字"`、`tap RUN X Y`、`back RUN`、`wait RUN 秒数`、`snap RUN 用例ID`。RUN 代表批次名。动态界面优先 snap，按最新截图确认位置。历史录音机 5 条专用验收才使用 `verify RUN --recorder`。新分级批次始终用 `verify RUN`，内置录音机库会自动校验前五条 PASS 的截图数。
 
-### 3. 同事自己的应用
+### 3. OSClock 和同事自己的应用
+
+**OSClock** 使用 com.android.deskclock，先确认手机上对应的应用，避免选到 Google 时钟。仓库按包名自动选取 [OSClock 分级库](testcases/osclock_levels.md)，L1 为 4 条，L2 累计 6 条，L3 累计 9 条。以下为独立批次，plan 只预览，start 后由会话按 list 执行。
+
+~~~powershell
+$pkg = "com.android.deskclock"
+python bootstrap.py --package $pkg
+.\run_gpt.cmd plan L3 $pkg
+.\run_gpt.cmd start clock01 L3 $pkg
+.\run_gpt.cmd list clock01
+.\run_gpt.cmd launch clock01
+~~~
+
+先阅读用例的全局前提。TC-01～09 的 PASS 截图下限依次为 1、2、1、1、4、2、3、3、1。TC-05 留下的本轮暂停读数在 TC-08 复位；只跑 L2 时由 Agent 在取证后复位本轮秒表。不要清除原有计时记录。执行完使用 report clock01 和 verify clock01。当前覆盖四个入口、秒表、城市搜索、无匹配、零点和英文 12 小时制布局。未覆盖闹钟响铃、倒计时到期、跨时区和重启恢复。
+
+**其他应用**
 
 把示例包名换成实际值。L0、L4 无需文件。L1～L3 需传入 Markdown、CSV、TSV 或 XLSX。没有用例时，由会话先分析入口和需求、生成并保存分级文件，再执行 plan。不要把录音机用例用于其他包。
 
